@@ -62,6 +62,14 @@ button:disabled{opacity:.5}
   <section><h2>Jobs</h2><div id="jobs"></div></section>
   <section id="results" hidden></section>
 </div>
+
+<div id="admin" hidden>
+  <section>
+    <h2>Audit log</h2>
+    <button id="refresh">Refresh</button>
+    <div id="audit"></div>
+  </section>
+</div>
 </main>
 <script src="config.js"></script>
 <script>
@@ -109,18 +117,33 @@ $("in").onclick = () => run($("in"), "Signing in…", async () => {
   token = data.AuthenticationResult.IdToken;
   const claims = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
   const groups = claims["cognito:groups"] || [];
-  const role = groups.includes("Recruiter") ? "recruiter" : groups.includes("Candidate") ? "candidate" : "";
+  const role = groups.includes("Admin") ? "admin" : groups.includes("Recruiter") ? "recruiter" : groups.includes("Candidate") ? "candidate" : "";
   if (!role) throw new Error("This account has no dashboard yet.");
   $("pass").value = "";
   $("login").hidden = true;
   $("out").hidden = false;
   $(role).hidden = false;
-  if (role === "recruiter") await loadJobs();
+  if (role === "admin") await loadAudit();
+  else if (role === "recruiter") await loadJobs();
   else await api("GET", "/me/profile").then(showProfile).catch(e => { if (e.status !== 404) throw e; });
 });
 
 $("pass").onkeydown = e => { if (e.key === "Enter") $("in").click(); };
 $("out").onclick = () => location.reload();
+
+async function loadAudit() {
+  const { entries } = await api("GET", "/audit");
+  $("audit").replaceChildren(...entries.map(a => {
+    const row = el("div", undefined, "row");
+    const top = el("div", undefined, "top");
+    top.append(el("span", a.action), el("span", new Date(a.time).toLocaleString()));
+    row.append(top, el("div", a.who + " (" + a.role + ")"));
+    return row;
+  }));
+  if (!entries.length) $("audit").textContent = "No activity recorded yet.";
+}
+
+$("refresh").onclick = () => run($("refresh"), "Loading…", loadAudit);
 
 function showProfile(p) {
   $("profile").replaceChildren();
