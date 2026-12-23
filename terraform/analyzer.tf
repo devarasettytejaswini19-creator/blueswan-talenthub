@@ -1,5 +1,5 @@
 locals {
-  model_name = "anthropic.claude-haiku-5-5"
+    model_name = "anthropic.claude-haiku-4-5-20251001-v1:0"
   # "in." keeps processing inside India
   model_id = "in.${local.model_name}"
 }
