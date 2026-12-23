@@ -23,6 +23,12 @@ jobs:
         working-directory: terraform
     steps:
       - uses: actions/checkout@v6
+      - name: Check role secret
+        env:
+          ROLE: ${{ secrets.AWS_ROLE_ARN }}
+        run: |
+          echo "Length: ${#ROLE} (expected 53)"
+          [[ "$ROLE" =~ ^arn:aws:iam::[0-9]{12}:role/blueswan-github-deploy$ ]] && echo "Format: OK" || { echo "Format: WRONG"; exit 1; }
       - uses: aws-actions/configure-aws-credentials@v5
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
