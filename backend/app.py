@@ -1,6 +1,8 @@
+import io
 import json
 import os
 import re
+import sys
 import uuid
 from datetime import datetime, timezone
 
@@ -11,6 +13,10 @@ from botocore.exceptions import ClientError
 REGION = os.environ["AWS_REGION"]
 BUCKET = os.environ["RESUME_BUCKET"]
 MODEL_ID = os.environ["MODEL_ID"]
+# "keywords" needs no AI model. "bedrock" uses the model in MODEL_ID.
+EXTRACTOR = os.environ.get("EXTRACTOR", "keywords")
+# pypdf is pure Python, so it can be imported straight from its wheel file
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "pypdf.whl"))
 MAX_BYTES = 2 * 1024 * 1024
 FIELDS = ("skills", "experience", "certifications")
 
@@ -78,6 +84,72 @@ def clean(data):
     return out
 
 
+SKILLS = """Python|Java|JavaScript|TypeScript|C++|C#|Golang|SQL|MySQL|PostgreSQL|MongoDB|
+DynamoDB|HTML|CSS|React|Angular|Node.js|Spring Boot|Django|Flask|REST API|AWS|Azure|GCP|
+EC2|S3|Lambda|IAM|VPC|CloudFront|CloudWatch|Cognito|API Gateway|Docker|Kubernetes|Terraform|
+Ansible|Jenkins|GitHub Actions|CI/CD|Git|Linux|Bash|PowerShell|Networking|Power BI|Excel"""
+SKILLS = [s.strip() for s in SKILLS.split("|")]
+# Other spellings that mean the same skill
+SPELLINGS = {"AWS": ["Amazon Web Services"], "Kubernetes": ["K8s"], "PostgreSQL": ["Postgres"],
+             "Node.js": ["NodeJS"], "GCP": ["Google Cloud"], "REST API": ["REST APIs"]}
+HEADINGS = {"experience": "experience", "work experience": "experience",
+            "certification": "certifications", "certifications": "certifications",
+            "skills": None, "technical skills": None, "education": None,
+            "projects": None, "summary": None}
+
+
+def find_skills(text):
+    found = []
+    for skill in SKILLS:
+        names = [skill] + SPELLINGS.get(skill, [])
+        pattern = "|".join(re.escape(n) for n in names)
+        # Whole words only, so Java does not match JavaScript
+        if re.search(rf"(?<![A-Za-z0-9])(?:{pattern})(?![A-Za-z0-9+#])", text, re.I):
+            found.append(skill)
+    return found
+
+
+def find_section(text, wanted):
+    # Reads "Experience: ..." lines and the lines under an "Experience" heading
+    items, current = [], None
+    for line in text.splitlines():
+        line = line.strip(" \t-*\u2022")
+        head, _, rest = line.partition(":")
+        name = head.strip().lower()
+        if name in HEADINGS:
+            current = HEADINGS[name]
+            line = rest.strip()
+        if line and current == wanted:
+            items.append(line)
+    return items
+
+
+def keyword_profile(pdf):
+    from pypdf import PdfReader
+    text = "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(pdf)).pages[:5])
+    if not text.strip():
+        raise ValueError("No readable text in the PDF")
+    return {"skills": find_skills(text),
+            "experience": find_section(text, "experience"),
+            "certifications": find_section(text, "certifications")}
+
+
+def bedrock_profile(pdf):
+    result = bedrock.converse(
+        modelId=MODEL_ID,
+        messages=[{
+            "role": "user",
+            "content": [
+                {"document": {"format": "pdf", "name": "resume", "source": {"bytes": pdf}}},
+                {"text": PROMPT},
+            ],
+        }],
+        inferenceConfig={"maxTokens": 2000},
+    )
+    text = "".join(b.get("text", "") for b in result["output"]["message"]["content"])
+    return json.loads(text[text.index("{"): text.rindex("}") + 1])
+
+
 def resume_upload_form(event):
     form = s3.generate_presigned_post(
         Bucket=BUCKET,
@@ -104,20 +176,9 @@ def analyze(event):
         return reply(400, {"message": "The file is not a PDF"})
 
     try:
-        result = bedrock.converse(
-            modelId=MODEL_ID,
-            messages=[{
-                "role": "user",
-                "content": [
-                    {"document": {"format": "pdf", "name": "resume", "source": {"bytes": pdf}}},
-                    {"text": PROMPT},
-                ],
-            }],
-            inferenceConfig={"maxTokens": 2000},
-        )
-        text = "".join(b.get("text", "") for b in result["output"]["message"]["content"])
-        data = clean(json.loads(text[text.index("{"): text.rindex("}") + 1]))
-    except (ClientError, ValueError) as error:
+        extract = bedrock_profile if EXTRACTOR == "bedrock" else keyword_profile
+        data = clean(extract(pdf))
+    except Exception as error:  # a damaged PDF can fail in many ways
         print("analyze failed:", error)
         return reply(502, {"message": "Could not analyze this resume"})
 
@@ -179,14 +240,17 @@ def create_job(event):
         return reply(400, {"message": "Title and a description up to 5000 characters are required"})
 
     try:
-        result = bedrock.converse(
-            modelId=MODEL_ID,
-            system=[{"text": JOB_PROMPT}],
-            messages=[{"role": "user", "content": [{"text": f"<job>{description}</job>"}]}],
-            inferenceConfig={"maxTokens": 1000},
-        )
-        text = "".join(b.get("text", "") for b in result["output"]["message"]["content"])
-        skills = clean(json.loads(text[text.index("{"): text.rindex("}") + 1]))["skills"]
+        if EXTRACTOR == "bedrock":
+            result = bedrock.converse(
+                modelId=MODEL_ID,
+                system=[{"text": JOB_PROMPT}],
+                messages=[{"role": "user", "content": [{"text": f"<job>{description}</job>"}]}],
+                inferenceConfig={"maxTokens": 1000},
+            )
+            text = "".join(b.get("text", "") for b in result["output"]["message"]["content"])
+            skills = clean(json.loads(text[text.index("{"): text.rindex("}") + 1]))["skills"]
+        else:
+            skills = find_skills(description)
     except (ClientError, ValueError) as error:
         print("job failed:", error)
         return reply(502, {"message": "Could not read this job description"})
