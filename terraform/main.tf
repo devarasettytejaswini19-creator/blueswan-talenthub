@@ -97,6 +97,13 @@ resource "aws_lambda_function" "api" {
 resource "aws_apigatewayv2_api" "http" {
   name          = "blueswan-http-api"
   protocol_type = "HTTP"
+
+  # Only the dashboard may call the API from a browser
+  cors_configuration {
+    allow_origins = ["https://${aws_cloudfront_distribution.web.domain_name}"]
+    allow_methods = ["GET", "POST", "PUT"]
+    allow_headers = ["authorization", "content-type"]
+  }
 }
 
 resource "aws_apigatewayv2_authorizer" "jwt" {
