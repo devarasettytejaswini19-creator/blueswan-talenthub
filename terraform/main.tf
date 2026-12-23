@@ -73,9 +73,15 @@ resource "aws_lambda_function" "api" {
   handler          = "app.handler"
   filename         = data.archive_file.api.output_path
   source_code_hash = data.archive_file.api.output_base64sha256
+  timeout          = 29
+  memory_size      = 256
 
   environment {
-    variables = { RESUME_BUCKET = aws_s3_bucket.resumes.bucket }
+    variables = {
+      RESUME_BUCKET   = aws_s3_bucket.resumes.bucket
+      CANDIDATE_TABLE = aws_dynamodb_table.candidates.name
+      MODEL_ID        = local.model_id
+    }
   }
 }
 
