@@ -65,6 +65,12 @@ button:disabled{opacity:.5}
 
 <div id="admin" hidden>
   <section>
+    <h2>HR assistant</h2>
+    <label>Question <input id="question" maxlength="300" placeholder="Who is on leave today?"></label>
+    <button id="ask">Ask</button>
+    <p id="answer" aria-live="polite"></p>
+  </section>
+  <section>
     <h2>Audit log</h2>
     <button id="refresh">Refresh</button>
     <div id="audit"></div>
@@ -142,6 +148,13 @@ async function loadAudit() {
   }));
   if (!entries.length) $("audit").textContent = "No activity recorded yet.";
 }
+
+$("ask").onclick = () => run($("ask"), "Checking…", async () => {
+  const data = await api("POST", "/chat", { question: $("question").value });
+  $("answer").textContent = data.answer;
+  await loadAudit();
+});
+$("question").onkeydown = e => { if (e.key === "Enter") $("ask").click(); };
 
 $("refresh").onclick = () => run($("refresh"), "Loading…", loadAudit);
 
