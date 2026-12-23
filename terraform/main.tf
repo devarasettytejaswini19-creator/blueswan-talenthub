@@ -88,6 +88,7 @@ resource "aws_lambda_function" "api" {
       CANDIDATE_TABLE = aws_dynamodb_table.candidates.name
       MODEL_ID        = local.model_id
       EXTRACTOR       = var.extractor
+      AUDIT_TABLE     = aws_dynamodb_table.audit.name
       JOBS_TABLE      = aws_dynamodb_table.jobs.name
     }
   }
