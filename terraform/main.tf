@@ -81,6 +81,7 @@ resource "aws_lambda_function" "api" {
       RESUME_BUCKET   = aws_s3_bucket.resumes.bucket
       CANDIDATE_TABLE = aws_dynamodb_table.candidates.name
       MODEL_ID        = local.model_id
+      JOBS_TABLE      = aws_dynamodb_table.jobs.name
     }
   }
 }
