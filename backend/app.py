@@ -4,7 +4,7 @@ import os
 import re
 import sys
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import boto3
 from botocore.config import Config
@@ -306,6 +306,7 @@ AUDITED = {
     "POST /me/resume-url": "Asked to upload a resume",
     "POST /me/analyze": "Analyzed a resume",
     "POST /jobs": "Posted a job",
+    "POST /chat": "Asked the HR assistant",
     "POST /jobs/{jobId}/match": "Ran candidate matching",
 }
 
@@ -335,12 +336,59 @@ def list_audit(event):
     return reply(200, {"entries": items})
 
 
+HELP = ("Try: How many employees are in Marketing? / Who is on leave today? / "
+        "Who works in Engineering? / How many employees are there?")
+
+
+def answer(question, staff, today):
+    # Plain question matching: no AI model, so answers come only from the records
+    q = question.lower()
+    departments = sorted({e["department"] for e in staff})
+    dept = next((d for d in departments
+                 if re.search(rf"\b{re.escape(d.lower())}\b", q)), None)
+    group = [e for e in staff if not dept or e["department"] == dept]
+    where = f" in {dept}" if dept else ""
+    if "leave" in q:
+        if re.search(r"tomorrow|yesterday|week|month", q):
+            return "I can only check who is on leave today."
+        day = today.isoformat()
+        away = [e["name"] for e in group
+                if any(start <= day <= end for start, end in e["leave"])]
+        return f"On leave today{where}: {', '.join(away)}." if away else f"Nobody{where} is on leave today."
+    if ("how many" in q or "count" in q) and (dept or "employees" in q):
+        if not dept and re.search(r"\bin\b", q):
+            return "I don't know that department. Departments: " + ", ".join(departments) + "."
+        return f"There are {len(group)} employees{where}."
+    if dept and ("who" in q or "list" in q):
+        return f"{dept}: " + ", ".join(e["name"] for e in group) + "."
+    return HELP
+
+
+def chat(event):
+    try:
+        question = json.loads(event.get("body") or "")["question"].strip()
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return reply(400, {"message": "Send a question"})
+    if not 0 < len(question) <= 300:
+        return reply(400, {"message": "Ask a question of up to 300 characters"})
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "employees.json")
+    with open(path) as file:
+        staff = json.load(file)
+    today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()  # India time
+    return reply(200, {"answer": answer(question, staff, today)})
+
+
 def handler(event, context):
     route = event["routeKey"]
     groups = groups_of(event)
 
     if route == "GET /recruiter/ping" and groups & {"Recruiter", "Admin"}:
         return reply(200, {"message": "Hello, recruiter"})
+    if route == "POST /chat" and "Admin" in groups:
+        response = chat(event)
+        if response["statusCode"] < 300:
+            record(event, groups, route)
+        return response
     if route == "GET /audit" and "Admin" in groups:
         return list_audit(event)
 

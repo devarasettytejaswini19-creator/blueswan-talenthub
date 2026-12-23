@@ -1,0 +1,12 @@
+[
+  {"name": "Asha Rao", "department": "Marketing", "leave": [["2026-12-21", "2026-12-24"]]},
+  {"name": "Ravi Kumar", "department": "Marketing", "leave": []},
+  {"name": "Neha Singh", "department": "Marketing", "leave": []},
+  {"name": "Imran Ali", "department": "Engineering", "leave": []},
+  {"name": "Priya Nair", "department": "Engineering", "leave": [["2026-12-23", "2026-12-31"]]},
+  {"name": "Karthik Reddy", "department": "Engineering", "leave": []},
+  {"name": "Meera Iyer", "department": "Engineering", "leave": []},
+  {"name": "John Mathew", "department": "HR", "leave": []},
+  {"name": "Sana Sheikh", "department": "HR", "leave": [["2027-01-04", "2027-01-06"]]},
+  {"name": "Vikram Das", "department": "Finance", "leave": []}
+]
