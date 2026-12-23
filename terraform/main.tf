@@ -15,6 +15,12 @@ provider "aws" {
   region = "ap-south-2"
 }
 
+variable "extractor" {
+  description = "keywords (no AI model) or bedrock"
+  type        = string
+  default     = "keywords"
+}
+
 # ---------- Login ----------
 resource "aws_cognito_user_pool" "pool" {
   name                     = "blueswan-users"
@@ -45,7 +51,7 @@ resource "aws_cognito_user_group" "roles" {
 # ---------- Lambda ----------
 data "archive_file" "api" {
   type        = "zip"
-  source_file = "${path.module}/../backend/app.py"
+  source_dir  = "${path.module}/../backend"
   output_path = "/tmp/blueswan-api.zip"
 }
 
@@ -81,6 +87,7 @@ resource "aws_lambda_function" "api" {
       RESUME_BUCKET   = aws_s3_bucket.resumes.bucket
       CANDIDATE_TABLE = aws_dynamodb_table.candidates.name
       MODEL_ID        = local.model_id
+      EXTRACTOR       = var.extractor
       JOBS_TABLE      = aws_dynamodb_table.jobs.name
     }
   }
