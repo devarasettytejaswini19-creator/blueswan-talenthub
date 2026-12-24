@@ -28,8 +28,9 @@ s3 = boto3.client(
 )
 bedrock = boto3.client(
     "bedrock-runtime",
-    region_name=REGION,
-    config=Config(read_timeout=25, retries={"max_attempts": 1}),
+    # Nova Lite is called through its Asia-Pacific profile in Mumbai
+    region_name=os.environ.get("BEDROCK_REGION", REGION),
+    config=Config(connect_timeout=3, read_timeout=20, retries={"max_attempts": 1}),
 )
 table = boto3.resource("dynamodb").Table(os.environ["CANDIDATE_TABLE"])
 jobs = boto3.resource("dynamodb").Table(os.environ["JOBS_TABLE"])
@@ -145,7 +146,7 @@ def bedrock_profile(pdf):
                 {"text": PROMPT},
             ],
         }],
-        inferenceConfig={"maxTokens": 2000},
+        inferenceConfig={"maxTokens": 2000, "temperature": 0},
     )
     text = "".join(b.get("text", "") for b in result["output"]["message"]["content"])
     return json.loads(text[text.index("{"): text.rindex("}") + 1])
@@ -177,8 +178,15 @@ def analyze(event):
         return reply(400, {"message": "The file is not a PDF"})
 
     try:
-        extract = bedrock_profile if EXTRACTOR == "bedrock" else keyword_profile
-        data = clean(extract(pdf))
+        data = None
+        if EXTRACTOR == "bedrock":
+            try:
+                data = clean(bedrock_profile(pdf))
+                print("analyze used: bedrock")
+            except Exception as error:
+                print("bedrock failed, using keywords:", error)
+        if data is None:
+            data = clean(keyword_profile(pdf))
     except Exception as error:  # a damaged PDF can fail in many ways
         print("analyze failed:", error)
         return reply(502, {"message": "Could not analyze this resume"})
@@ -240,21 +248,21 @@ def create_job(event):
     if not title or not 0 < len(description) <= 5000:
         return reply(400, {"message": "Title and a description up to 5000 characters are required"})
 
-    try:
-        if EXTRACTOR == "bedrock":
+    skills = []
+    if EXTRACTOR == "bedrock":
+        try:
             result = bedrock.converse(
                 modelId=MODEL_ID,
                 system=[{"text": JOB_PROMPT}],
                 messages=[{"role": "user", "content": [{"text": f"<job>{description}</job>"}]}],
-                inferenceConfig={"maxTokens": 1000},
+                inferenceConfig={"maxTokens": 1000, "temperature": 0},
             )
             text = "".join(b.get("text", "") for b in result["output"]["message"]["content"])
             skills = clean(json.loads(text[text.index("{"): text.rindex("}") + 1]))["skills"]
-        else:
-            skills = find_skills(description)
-    except (ClientError, ValueError) as error:
-        print("job failed:", error)
-        return reply(502, {"message": "Could not read this job description"})
+            print("job used: bedrock")
+        except Exception as error:
+            print("bedrock failed, using keywords:", error)
+    skills = skills or find_skills(description)
     if not skills:
         return reply(400, {"message": "No skills found in the description"})
 
@@ -364,6 +372,31 @@ def answer(question, staff, today):
     return HELP
 
 
+CHAT_PROMPT = """You are an HR assistant. Answer only from the JSON records and facts below.
+Use the facts for counts and for who is on leave today. If the answer is not there, say you do not know.
+Reply in one or two plain sentences."""
+
+
+def ai_answer(question, staff, today):
+    # Code does the counting and date checks, so the model does not have to
+    day = today.isoformat()
+    facts = {
+        "today": day,
+        "total_employees": len(staff),
+        "count_by_department": {d: sum(e["department"] == d for e in staff)
+                                for d in sorted({e["department"] for e in staff})},
+        "on_leave_today": [e["name"] for e in staff
+                           if any(a <= day <= b for a, b in e["leave"])],
+    }
+    result = bedrock.converse(
+        modelId=MODEL_ID,
+        system=[{"text": f"{CHAT_PROMPT}\nFacts: {json.dumps(facts)}\nRecords: {json.dumps(staff)}"}],
+        messages=[{"role": "user", "content": [{"text": question}]}],
+        inferenceConfig={"maxTokens": 300, "temperature": 0},
+    )
+    return "".join(b.get("text", "") for b in result["output"]["message"]["content"]).strip()
+
+
 def chat(event):
     try:
         question = json.loads(event.get("body") or "")["question"].strip()
@@ -375,6 +408,14 @@ def chat(event):
     with open(path) as file:
         staff = json.load(file)
     today = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()  # India time
+    if EXTRACTOR == "bedrock":
+        try:
+            text = ai_answer(question, staff, today)
+            if text:
+                print("chat used: bedrock")
+                return reply(200, {"answer": text})
+        except Exception as error:
+            print("bedrock failed, using question matching:", error)
     return reply(200, {"answer": answer(question, staff, today)})
 
 
