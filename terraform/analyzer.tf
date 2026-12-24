@@ -1,7 +1,8 @@
 locals {
-    model_name = "anthropic.claude-haiku-4-5-20251001-v1:0"
-  # "in." keeps processing inside India
-  model_id = "in.${local.model_name}"
+  model_name = "amazon.nova-lite-v1:0"
+  # "apac." keeps processing within Asia-Pacific (not only India)
+  model_id       = "apac.${local.model_name}"
+  bedrock_region = "ap-south-1"
 }
 
 resource "aws_dynamodb_table" "candidates" {
@@ -36,7 +37,7 @@ resource "aws_iam_role_policy" "analyzer" {
       {
         Effect   = "Allow"
         Action   = "bedrock:InvokeModel"
-        Resource = "arn:aws:bedrock:ap-south-2:${data.aws_caller_identity.me.account_id}:inference-profile/${local.model_id}"
+        Resource = "arn:aws:bedrock:${local.bedrock_region}:${data.aws_caller_identity.me.account_id}:inference-profile/${local.model_id}"
       },
       {
         Effect   = "Allow"
@@ -44,7 +45,7 @@ resource "aws_iam_role_policy" "analyzer" {
         Resource = "arn:aws:bedrock:*::foundation-model/${local.model_name}"
         Condition = {
           StringLike = {
-            "bedrock:InferenceProfileArn" = "arn:aws:bedrock:ap-south-2:${data.aws_caller_identity.me.account_id}:inference-profile/${local.model_id}"
+            "bedrock:InferenceProfileArn" = "arn:aws:bedrock:${local.bedrock_region}:${data.aws_caller_identity.me.account_id}:inference-profile/${local.model_id}"
           }
         }
       }

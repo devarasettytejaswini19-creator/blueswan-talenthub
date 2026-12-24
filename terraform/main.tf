@@ -18,7 +18,7 @@ provider "aws" {
 variable "extractor" {
   description = "keywords (no AI model) or bedrock"
   type        = string
-  default     = "keywords"
+  default     = "bedrock"
 }
 
 # ---------- Login ----------
@@ -87,6 +87,7 @@ resource "aws_lambda_function" "api" {
       RESUME_BUCKET   = aws_s3_bucket.resumes.bucket
       CANDIDATE_TABLE = aws_dynamodb_table.candidates.name
       MODEL_ID        = local.model_id
+      BEDROCK_REGION  = local.bedrock_region
       EXTRACTOR       = var.extractor
       AUDIT_TABLE     = aws_dynamodb_table.audit.name
       JOBS_TABLE      = aws_dynamodb_table.jobs.name
