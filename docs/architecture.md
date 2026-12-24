@@ -12,7 +12,7 @@ flowchart LR
   U -->|5-minute upload link| RES[(S3: resumes)]
   L --> RES
   L --> DB[(DynamoDB: candidates, jobs, audit)]
-  L -.pending.-> AI[Amazon Bedrock]
+  L --> AI[Bedrock Nova Lite, Mumbai, APAC profile]
   L --> CW[CloudWatch alarms and dashboard]
   API --> CW
   CW --> SNS[SNS email alerts]
@@ -20,14 +20,14 @@ flowchart LR
   TF -->|deploys| AWS[AWS resources]
 ```
 
-All resources are in Hyderabad (ap-south-2). CloudFront is global.
+Resources are in Hyderabad (ap-south-2). CloudFront is global. AI calls go to Amazon Nova Lite from Mumbai and may be processed elsewhere in Asia-Pacific.
 
 ## Data flow
 
 1. The user signs in with Cognito and receives a token.
 2. API Gateway rejects requests without a valid token. Lambda then checks the role.
 3. A candidate gets a short-lived link and uploads a PDF straight to private S3.
-4. Lambda extracts skills, experience and certifications, and saves them.
+4. Lambda uses Nova Lite to extract skills, experience and certifications, and saves them. If the model call fails, keyword matching is used.
 5. A recruiter posts a job. Lambda compares skills and returns match % and missing skills.
 6. An Admin asks the HR assistant questions (made-up employee data).
 7. Uploads, analyses, job posts, matches and HR questions are written to the audit log.
@@ -46,7 +46,7 @@ Assumes 500 resumes, 10 recruiters and about 10,000 API requests a month.
 | CloudFront | 0.00 | Within the free allowance |
 | Cognito | 0.00 | Within the free allowance |
 | CloudWatch and SNS | 0.00 | Within the free allowance |
-| Bedrock | 0.00 now | About 0.20 with Nova Lite |
+| Bedrock | 0.20 | Nova Lite, estimate |
 | **Total** | **about 0.50 to 0.70** | Target: under 10 |
 
 These are approximate list prices and allowances, without tax. Confirm them in the AWS Pricing Calculator.
@@ -77,7 +77,7 @@ Bedrock assumes 3,000 input and 500 output tokens per resume at about $0.071 and
 
 | Gap | Next step |
 |---|---|
-| No AI model yet (keyword matching) | Connect Nova Lite. Data would then leave India, so update the requirements |
+| AI processing can leave India (Asia-Pacific) | Use made-up data only until this is approved |
 | Deploy role is broader than least privilege | Restrict it to the project's resources |
 | Root user used for setup | Use a separate admin user with MFA |
 | No MFA for app users, no WAF | Add both |
